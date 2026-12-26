@@ -7,7 +7,7 @@ import uuid
 from datetime import datetime, timezone
 
 import yaml
-from confluent_kafka import KafkaError, KafkaException, Producer
+from confluent_kafka import KafkaError, Producer
 from confluent_kafka.admin import AdminClient, NewTopic
 
 BOOTSTRAP = os.environ.get("KAFKA_BOOTSTRAP", "localhost:9092")
@@ -41,9 +41,8 @@ MESSAGES = {
 }
 
 
-def load_config(path=None):
-    path = path or os.environ.get("CONFIG_PATH", "config.yaml")
-    with open(path) as f:
+def load_config():
+    with open("config.yaml") as f:
         return yaml.safe_load(f)
 
 
@@ -81,16 +80,10 @@ def ensure_topics(partitions):
         NewTopic(LOGS_TOPIC, partitions, 1, config=retention),
         NewTopic(ALERTS_TOPIC, 1, 1, config=retention),
     ]
-    for attempt in range(30):
-        try:
-            for future in admin.create_topics(topics).values():
-                try:
-                    future.result()
-                except KafkaException as e:
-                    if e.args[0].code() != KafkaError.TOPIC_ALREADY_EXISTS:
-                        raise
+    for _ in range(30):
+        errors = [f.exception() for f in admin.create_topics(topics).values()]
+        if all(e is None or e.args[0].code() == KafkaError.TOPIC_ALREADY_EXISTS for e in errors):
             return
-        except KafkaException as e:
-            print(f"Kafka is not ready yet ({e}). Retrying...")
-            time.sleep(2)
+        print(f"Kafka is not ready yet, trying again: {errors}")
+        time.sleep(2)
     raise RuntimeError("Could not reach Kafka")

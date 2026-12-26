@@ -20,7 +20,7 @@ export interface Status {
   processed: number;
   lag: number;
   alerts: number;
-  partitions: { id: number; total: number; processed: number; lag: number }[];
+  partitions: { id: number; lag: number }[];
   consumers: { id: string; partitions: number[] }[];
   email: { enabled: boolean; configured: boolean };
   grafana: { firing: boolean; title: string; since: string | null };

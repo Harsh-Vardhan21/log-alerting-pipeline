@@ -66,7 +66,7 @@ docker compose start consumer
 
 ```bash
 pip install -r requirements-dev.txt
-python -m pytest tests
+pytest
 ```
 
 ## Author

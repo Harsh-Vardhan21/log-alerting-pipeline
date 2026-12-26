@@ -21,10 +21,7 @@ const PANELS = [
 
 const clock = (iso: string) => new Date(iso).toLocaleTimeString('en-GB');
 
-async function post(path: string, body: object) {
-  const res = await fetch(`/backend/${path}`, { method: 'POST', body: JSON.stringify(body) });
-  if (!res.ok) throw new Error(path);
-}
+const LEVEL_OPTIONS = LEVELS.map((l) => <option key={l} value={l}>{LABEL[l]}</option>);
 
 export default function Dashboard({ grafanaUrl }: { grafanaUrl: string }) {
   const { connected, status, logs, alerts, rate } = useEvents();
@@ -38,11 +35,12 @@ export default function Dashboard({ grafanaUrl }: { grafanaUrl: string }) {
   const live = connected && status.ready;
   const visible = (frozen ?? logs).filter((l) => show === 'ALL' || l.level === show).slice(0, 100);
 
-  const act = async (name: string, path: string, body: object) => {
-    setBusy(name);
+  const post = async (path: string, body: object) => {
+    setBusy(path);
     setError('');
     try {
-      await post(path, body);
+      const res = await fetch(`/backend/${path}`, { method: 'POST', body: JSON.stringify(body) });
+      if (!res.ok) throw new Error(path);
     } catch {
       setError('That did not work. Check that the API and Kafka containers are running.');
     } finally {
@@ -73,10 +71,10 @@ export default function Dashboard({ grafanaUrl }: { grafanaUrl: string }) {
           <h2>Send one log</h2>
           <div className="row">
             <select value={level} onChange={(e) => setLevel(e.target.value as Level)} aria-label="Log level">
-              {LEVELS.map((l) => <option key={l} value={l}>{LABEL[l]}</option>)}
+              {LEVEL_OPTIONS}
             </select>
             <button type="button" className="primary" disabled={!live || busy === 'trigger'}
-              onClick={() => act('trigger', 'trigger', { level })}>
+              onClick={() => post('trigger', { level })}>
               Trigger {LABEL[level].toLowerCase()}
             </button>
           </div>
@@ -88,7 +86,7 @@ export default function Dashboard({ grafanaUrl }: { grafanaUrl: string }) {
             <select value={count} onChange={(e) => setCount(Number(e.target.value))} aria-label="Number of logs">
               {[1000, 3000, 10000].map((n) => <option key={n} value={n}>{n.toLocaleString('en-IN')} logs</option>)}
             </select>
-            <button type="button" disabled={!live || busy === 'flood'} onClick={() => act('flood', 'flood', { count })}>
+            <button type="button" disabled={!live || busy === 'flood'} onClick={() => post('flood', { count })}>
               {busy === 'flood' ? 'Sending' : 'Flood logs'}
             </button>
           </div>
@@ -99,7 +97,7 @@ export default function Dashboard({ grafanaUrl }: { grafanaUrl: string }) {
           <div className="row">
             <button type="button" role="switch" aria-checked={status.email.enabled} aria-label="Email alerts"
               className="switch" disabled={!live || busy === 'email'}
-              onClick={() => act('email', 'email', { enabled: !status.email.enabled })}><i /></button>
+              onClick={() => post('email', { enabled: !status.email.enabled })}><i /></button>
             <p className="note">
               {!status.email.enabled ? 'Off. Alerts only show here.'
                 : status.email.configured ? 'On. At most one email a minute.'
@@ -117,7 +115,7 @@ export default function Dashboard({ grafanaUrl }: { grafanaUrl: string }) {
             <div className="row">
               <select value={show} onChange={(e) => setShow(e.target.value as Level | 'ALL')} aria-label="Show level">
                 <option value="ALL">All levels</option>
-                {LEVELS.map((l) => <option key={l} value={l}>{LABEL[l]}</option>)}
+                {LEVEL_OPTIONS}
               </select>
               <button type="button" onClick={() => setFrozen(frozen ? null : logs)}>{frozen ? 'Resume' : 'Pause'}</button>
             </div>

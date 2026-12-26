@@ -6,10 +6,11 @@ import json
 import os
 import signal
 import socket
+import sys
 import time
 import urllib.request
 
-from confluent_kafka import Consumer
+from confluent_kafka import Consumer, KafkaException
 from prometheus_client import Counter, start_http_server
 
 from alert import send_email
@@ -18,16 +19,11 @@ from kafka_client import (
 )
 
 API_URL = os.environ.get("API_URL", "http://localhost:8000")
-METRICS_PORT = int(os.environ.get("METRICS_PORT", "8001"))
+METRICS_PORT = 8001
 
 PROCESSED = Counter("logs_processed_total", "Logs read from Kafka", ["level"])
 ERRORS = Counter("errors_found_total", "Logs that counted as errors")
-ALERTS = Counter("alerts_raised_total", "Alerts sent to the alerts topic")
 EMAILS = Counter("alert_emails_total", "Alert emails by result", ["result"])
-
-
-def is_error(event, alert_levels):
-    return event.get("level") in alert_levels
 
 
 def ask_to_email():
@@ -60,16 +56,12 @@ def email_alert(event, ask=ask_to_email, deliver=send_email):
 
 
 def handle(event, alert_levels, publish, email=email_alert):
-    """Process one log. Returns the alert it raised, or None."""
-    PROCESSED.labels(event.get("level", "UNKNOWN")).inc()
-    if not is_error(event, alert_levels):
-        return None
-
+    """Process one log, and publish an alert if it is an error."""
+    PROCESSED.labels(event["level"]).inc()
+    if event["level"] not in alert_levels:
+        return
     ERRORS.inc()
-    alert = {**event, "logTime": event.get("time"), "time": now(), "email": email(event)}
-    publish(alert)
-    ALERTS.inc()
-    return alert
+    publish({**event, "time": now(), "email": email(event)})
 
 
 def run():
@@ -93,18 +85,17 @@ def run():
         on_assign=lambda c, parts: print(f"Reading partitions {[p.partition for p in parts]}"),
     )
 
-    running = True
+    def publish(alert):
+        send(producer, ALERTS_TOPIC, alert)
+        producer.flush(10)  # the alert must be in Kafka before its log is marked as done
+        print(f"ALERT {alert['level']}: {alert['message']} (email: {alert['email']})")
 
-    def stop(*_):
-        nonlocal running
-        running = False
-
-    signal.signal(signal.SIGTERM, stop)
-    signal.signal(signal.SIGINT, stop)
+    # "docker stop" sends SIGTERM. Turn it into a normal exit, so the finally block runs.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit())
 
     print("Consumer started")
     try:
-        while running:
+        while True:
             msg = consumer.poll(1.0)
             if msg is None:
                 continue
@@ -112,19 +103,15 @@ def run():
                 print(f"Kafka error: {msg.error()}")
                 continue
             try:
-                event = json.loads(msg.value())
-                alert = handle(event, levels, lambda a: send(producer, ALERTS_TOPIC, a))
-                if alert:
-                    print(f"ALERT {alert['level']}: {alert['message']} (email: {alert['email']})")
-            except (ValueError, AttributeError) as e:
+                handle(json.loads(msg.value()), levels, publish)
+            except (ValueError, KeyError, TypeError) as e:
                 print(f"Skipping a log that can't be read: {e}")
             time.sleep(delay)
             try:
                 consumer.store_offsets(msg)
-            except Exception as e:  # the partition just moved to another consumer
+            except KafkaException as e:  # the partition just moved to another consumer
                 print(f"Offset not stored: {e}")
     finally:
-        producer.flush(5)
         consumer.close()
         print("Consumer stopped")
 

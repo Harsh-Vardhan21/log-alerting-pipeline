@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 from alert import email_configured
 from kafka_client import (
     ALERTS_TOPIC, BOOTSTRAP, GROUP_ID, LOGS_TOPIC, ensure_topics, load_config,
-    make_log, make_producer, now, send,
+    make_log, make_producer, send,
 )
 
 LAG = Gauge("kafka_consumer_lag", "Logs waiting to be read", ["partition"])
@@ -118,35 +118,32 @@ def group_members(admin):
         members = future.result().members
     except KafkaException:  # the group doesn't exist until the first consumer joins
         return []
-    return sorted(
-        (
-            {
-                "id": m.client_id,
-                "partitions": sorted(tp.partition for tp in m.assignment.topic_partitions)
-                if m.assignment else [],
-            }
-            for m in members
-        ),
-        key=lambda m: (m["partitions"] or [99], m["id"]),
-    )
+    consumers = [
+        {"id": m.client_id, "partitions": sorted(tp.partition for tp in m.assignment.topic_partitions)}
+        for m in members
+    ]
+    return sorted(consumers, key=lambda c: (c["partitions"] or [99], c["id"]))
 
 
 def read_status(consumer, admin, partitions):
     tps = [TopicPartition(LOGS_TOPIC, p) for p in range(partitions)]
-    rows = []
+    rows, total = [], 0
     for tp in consumer.committed(tps, timeout=5):
         low, high = consumer.get_watermark_offsets(TopicPartition(LOGS_TOPIC, tp.partition), timeout=5)
         done = tp.offset if tp.offset >= 0 else low
-        rows.append({"id": tp.partition, "total": high, "processed": done, "lag": max(high - done, 0)})
-        LAG.labels(tp.partition).set(rows[-1]["lag"])
+        lag = max(high - done, 0)
+        LAG.labels(tp.partition).set(lag)
+        rows.append({"id": tp.partition, "lag": lag})
+        total += high
     _, alerts = consumer.get_watermark_offsets(TopicPartition(ALERTS_TOPIC, 0), timeout=5)
     members = group_members(admin)
     MEMBERS.set(len(members))
+    waiting = sum(r["lag"] for r in rows)
     return {
         "ready": True,
-        "total": sum(r["total"] for r in rows),
-        "processed": sum(r["processed"] for r in rows),
-        "lag": sum(r["lag"] for r in rows),
+        "total": total,
+        "processed": total - waiting,
+        "lag": waiting,
         "alerts": alerts,
         "partitions": rows,
         "consumers": members,
@@ -213,9 +210,7 @@ def metrics():
 
 @app.post("/trigger")
 def trigger(body: Trigger):
-    event = make_log(body.level, source="you")
-    send(producer, LOGS_TOPIC, event)
-    return event
+    send(producer, LOGS_TOPIC, make_log(body.level, source="you"))
 
 
 @app.post("/flood")
@@ -223,13 +218,11 @@ def flood(body: Flood):
     for _ in range(body.count):
         send(producer, LOGS_TOPIC, make_log(source="flood", weights=(65, 25, 8, 2)))
     producer.flush(10)
-    return {"sent": body.count}
 
 
 @app.post("/email")
 def set_email(body: Switch):
     switch.set(body.enabled)
-    return {"enabled": switch.enabled, "configured": email_configured()}
 
 
 @app.post("/email/claim")
@@ -240,11 +233,9 @@ def claim_email():
 @app.post("/grafana-webhook")
 async def grafana_webhook(request: Request):
     body = await request.json()
-    firing = body.get("status") == "firing"
-    names = [a.get("labels", {}).get("alertname", "") for a in body.get("alerts", [])]
-    grafana.update(firing=firing, title=names[0] if names else "Grafana alert",
-                   since=now() if firing else None)
-    return {"ok": True}
+    alert = body["alerts"][0]
+    grafana.update(firing=body["status"] == "firing", title=alert["labels"]["alertname"],
+                   since=alert["startsAt"])
 
 
 def snapshot():

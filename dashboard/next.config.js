@@ -1,5 +1,2 @@
 /** @type {import('next').NextConfig} */
-module.exports = {
-  output: 'standalone',
-  eslint: { ignoreDuringBuilds: true },
-};
+module.exports = { output: 'standalone' };

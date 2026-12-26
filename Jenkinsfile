@@ -20,7 +20,8 @@ pipeline {
                 sh '''
                     python3 -m venv .venv
                     . .venv/bin/activate
-                    sh scripts/run_tests.sh
+                    pip install -q -r requirements-dev.txt
+                    pytest
                 '''
             }
         }

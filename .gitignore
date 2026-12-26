@@ -6,5 +6,5 @@ __pycache__/
 .venv/
 dashboard/node_modules/
 dashboard/.next/
-/aws/
-awscliv2.zip
+dashboard/next-env.d.ts
+*.tsbuildinfo

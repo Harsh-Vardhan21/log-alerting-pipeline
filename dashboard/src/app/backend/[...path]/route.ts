@@ -4,8 +4,8 @@ export const dynamic = 'force-dynamic';
 const API_URL = process.env.API_URL ?? 'http://localhost:8000';
 const ALLOWED = ['GET events', 'POST trigger', 'POST flood', 'POST email'];
 
-async function forward(req: Request, { params }: { params: { path: string[] } }) {
-  const path = params.path.join('/');
+async function forward(req: Request, { params }: { params: Promise<{ path: string[] }> }) {
+  const path = (await params).path.join('/');
   if (!ALLOWED.includes(`${req.method} ${path}`)) {
     return Response.json({ error: 'Not found' }, { status: 404 });
   }
