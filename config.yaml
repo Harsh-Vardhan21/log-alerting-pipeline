@@ -1,11 +1,15 @@
-log_file: "logs/app.log"
+# Log levels that count as errors and raise an alert
+alert_levels:
+  - ERROR
+  - CRITICAL
 
-keywords:
-  - "ERROR"
-  - "CRITICAL"
+# Pretend each log takes this long to process.
+# 20 ms means one consumer handles about 50 logs a second,
+# which is slow enough to see lag build up during a flood.
+process_delay_ms: 20
 
-threshold: 3
+# Wait at least this many seconds between two alert emails
+email_cooldown_seconds: 60
 
-interval: 29
-
-cooldown: 300
+# Partitions in the logs topic. This is also the most consumers that can share the work.
+log_partitions: 4

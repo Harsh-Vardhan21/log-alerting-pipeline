@@ -1,8 +1,10 @@
-logs/
+/logs/
 .env
 __pycache__/
 *.pyc
+.pytest_cache/
+.venv/
 dashboard/node_modules/
 dashboard/.next/
-aws/
+/aws/
 awscliv2.zip

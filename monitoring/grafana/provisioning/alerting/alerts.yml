@@ -1,0 +1,56 @@
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: log-pipeline
+    folder: Log pipeline
+    interval: 10s
+    rules:
+      - uid: too-many-errors
+        title: More than 5 errors in a minute
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: OK
+        labels:
+          severity: critical
+        annotations:
+          summary: The app logged more than 5 errors in the last minute.
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 60
+              to: 0
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: sum(increase(errors_found_total[1m]))
+              instant: true
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [5]
+
+# Grafana tells the API when the alert fires or clears, and the dashboard shows it
+contactPoints:
+  - orgId: 1
+    name: dashboard
+    receivers:
+      - uid: dashboard-webhook
+        type: webhook
+        settings:
+          url: http://api:8000/grafana-webhook
+
+policies:
+  - orgId: 1
+    receiver: dashboard
+    group_by: ["alertname"]
+    group_wait: 1s
+    group_interval: 10s
+    repeat_interval: 1h

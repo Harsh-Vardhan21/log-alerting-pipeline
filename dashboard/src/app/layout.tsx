@@ -1,9 +1,13 @@
 import type { Metadata } from 'next';
+import '@fontsource/ibm-plex-sans/400.css';
+import '@fontsource/ibm-plex-sans/500.css';
+import '@fontsource/ibm-plex-sans/600.css';
+import '@fontsource/ibm-plex-mono/400.css';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'Log Alerting Pipeline — Dashboard',
-  description: 'Real-time log monitoring dashboard',
+  title: 'Log alerting pipeline',
+  description: 'Watch logs flow through Kafka, get picked up by consumers and raise alerts',
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

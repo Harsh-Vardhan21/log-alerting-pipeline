@@ -1,3 +1,4 @@
 #!/bin/sh
-pip install pyyaml -q
-python tests/test_monitor.py
+set -e
+pip install -q -r requirements-dev.txt
+python -m pytest tests -v

@@ -1,73 +1,49 @@
-import sys
-import os
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../app")))
+import pytest
 
-from log_monitor import load_config
-import tempfile
-import yaml
+import log_monitor
+from kafka_client import make_log
 
-def test_keywords_detected():
-    log_lines = [
-        "[2026-05-11 10:00:01] INFO: Service started",
-        "[2026-05-11 10:00:02] ERROR: Database connection failed",
-        "[2026-05-11 10:00:03] INFO: Health check passed",
-        "[2026-05-11 10:00:04] CRITICAL: Service is down",
-        "[2026-05-11 10:00:05] ERROR: Timeout while connecting",
-    ]
+LEVELS = {"ERROR", "CRITICAL"}
 
-    keywords = ["ERROR", "CRITICAL"]
-    matches = []
 
-    for line in log_lines:
-        for keyword in keywords:
-            if keyword in line:
-                matches.append(line.strip())
-                break
+def run(level, email="off"):
+    published = []
+    alert = log_monitor.handle(make_log(level), LEVELS, published.append, email=lambda e: email)
+    return alert, published
 
-    assert len(matches) == 3, f"Expected 3 matches, got {len(matches)}"
-    print("test_keywords_detected passed")
 
-def test_no_false_positives():
-    log_lines = [
-        "[2026-05-11 10:00:01] INFO: Service started",
-        "[2026-05-11 10:00:02] INFO: Health check passed",
-        "[2026-05-11 10:00:03] WARNING: High memory usage",
-    ]
+@pytest.mark.parametrize("level", ["ERROR", "CRITICAL"])
+def test_errors_raise_an_alert(level):
+    alert, published = run(level)
+    assert published == [alert]
+    assert alert["level"] == level
 
-    keywords = ["ERROR", "CRITICAL"]
-    matches = []
 
-    for line in log_lines:
-        for keyword in keywords:
-            if keyword in line:
-                matches.append(line.strip())
-                break
+@pytest.mark.parametrize("level", ["INFO", "WARNING"])
+def test_normal_logs_do_not(level):
+    assert run(level) == (None, [])
 
-    assert len(matches) == 0, f"Expected 0 matches, got {len(matches)}"
-    print("test_no_false_positives passed")
 
-def test_load_config():
-    sample_config = {
-        "log_file": "logs/app.log",
-        "keywords": ["ERROR", "CRITICAL"],
-        "threshold": 3,
-        "interval": 30,
-        "cooldown": 300
-    }
+def test_alert_is_kept_when_email_is_off():
+    alert, published = run("ERROR", email="off")
+    assert published and alert["email"] == "off"
 
-    with tempfile.NamedTemporaryFile(mode="w", suffix=".yaml", delete=False) as f:
-        yaml.dump(sample_config, f)
-        temp_path = f.name
 
-    config = load_config(temp_path)
+def test_no_email_unless_the_api_allows_it():
+    def deliver(_):
+        raise AssertionError("must not send")
 
-    assert config["threshold"] == 3
-    assert "ERROR" in config["keywords"]
-    assert config["interval"] == 30
-    print("test_load_config passed")
+    for answer in ("off", "not_configured", "cooldown"):
+        assert log_monitor.email_alert({}, ask=lambda: answer, deliver=deliver) == answer
 
-if __name__ == "__main__":
-    test_keywords_detected()
-    test_no_false_positives()
-    test_load_config()
-    print("\nAll tests passed.")
+
+def test_mail_failure_does_not_crash_the_consumer():
+    def deliver(_):
+        raise OSError("smtp down")
+
+    assert log_monitor.email_alert({}, ask=lambda: "allowed", deliver=deliver) == "failed"
+
+
+def test_no_email_when_the_api_is_down(monkeypatch):
+    monkeypatch.setattr(log_monitor, "API_URL", "http://127.0.0.1:1")
+    assert log_monitor.ask_to_email() == "off"

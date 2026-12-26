@@ -1,0 +1,7 @@
+.git
+.env
+dashboard
+logs
+.venv
+monitoring
+**/__pycache__
